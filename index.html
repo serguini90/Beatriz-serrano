@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>En Tu Memoria - Beatriz Parra de Serrano</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0b0f17;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* Escenario pantalla completa */
+    .stage {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+    .stage img, .stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    /* Pantalla en espera cuando aún no hay fotos/videos */
+    .empty-state {
+      text-align: center;
+      padding: 24px;
+      max-width: 520px;
+    }
+    .empty-state h1 {
+      font-size: 1.6rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+      color: #e2e8f0;
+    }
+    .empty-state p {
+      font-size: 1rem;
+      color: #94a3b8;
+      margin-bottom: 24px;
+      line-height: 1.5;
+    }
+    /* Barra flotante discreta */
+    .hud {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 20;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      transition: opacity 0.4s ease;
+    }
+    .hud.hidden {
+      opacity: 0.15;
+    }
+    .hud:hover, .hud:focus-within {
+      opacity: 1;
+    }
+    .btn {
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 12px 18px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .btn-primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+    }
+    /* Modal de subida (solo fotos y videos) */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.92);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal.open {
+      display: flex;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 18px;
+      padding: 24px;
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+    }
+    .card h2 {
+      font-size: 1.3rem;
+      margin-bottom: 8px;
+    }
+    .card p {
+      font-size: 0.92rem;
+      color: #9ca3af;
+      margin-bottom: 20px;
+    }
+    .file-label {
+      display: block;
+      width: 100%;
+      padding: 18px;
+      border: 2px dashed #3b82f6;
+      border-radius: 14px;
+      background: rgba(37, 99, 235, 0.1);
+      color: #93c5fd;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      min-height: 22px;
+      margin-bottom: 14px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+    .counter {
+      position: fixed;
+      bottom: 22px;
+      left: 20px;
+      font-size: 0.85rem;
+      color: rgba(255, 255, 255, 0.45);
+      z-index: 15;
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="stage" id="stage">
+      <div class="empty-state" id="emptyState">
+        <h1>En Tu Memoria</h1>
+        <p>Aún no hay fotos ni videos cargados. Toca el botón de abajo para subir recuerdos desde tu celular.</p>
+        <button class="btn btn-primary" id="openUploadEmpty">+ Subir foto o video</button>
+      </div>
+    </div>
+
+    <div class="counter" id="counter"></div>
+
+    <div class="hud" id="hud">
+      <button class="btn btn-primary" id="openUpload">+ Subir foto o video</button>
+      <button class="btn" id="nextBtn" title="Siguiente">Siguiente ›</button>
+    </div>
+  </div>
+
+  <!-- Modal exclusivo para subir fotos y videos -->
+  <div class="modal" id="uploadModal">
+    <div class="card">
+      <h2>Compartir recuerdo</h2>
+      <p>Selecciona una foto o un video corto desde tu galería.</p>
+      <label class="file-label" for="fileInput">
+        Elegir foto o video
+      </label>
+      <input id="fileInput" type="file" accept="image/*,video/*" multiple />
+      <div class="status" id="statusText"></div>
+      <div class="actions">
+        <button class="btn" id="closeModal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var CLOUD_NAME = "dkdfpz0lp";
+      var UPLOAD_PRESET = "aw1g7qyr";
+      var FOLDER_TAG = "recuerdos_tv";
+      var SLIDE_SECONDS = 7;
+
+      var items = [];
+      var currentIndex = 0;
+      var slideTimer = null;
+      var hudTimer = null;
+
+      var stage = document.getElementById("stage");
+      var emptyState = document.getElementById("emptyState");
+      var counter = document.getElementById("counter");
+      var hud = document.getElementById("hud");
+      var uploadModal = document.getElementById("uploadModal");
+      var fileInput = document.getElementById("fileInput");
+      var statusText = document.getElementById("statusText");
+
+      function saveLocal() {
+        try {
+          localStorage.setItem("tv_memorial_items", JSON.stringify(items));
+        } catch (e) {}
+      }
+
+      function loadLocal() {
+        try {
+          var raw = localStorage.getItem("tv_memorial_items");
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) items = parsed;
+          }
+        } catch (e) {}
+      }
+
+      function fetchCloudList() {
+        var url = "https://res.cloudinary.com/" + CLOUD_NAME + "/image/list/" + FOLDER_TAG + ".json?t=" + Date.now();
+        var videoUrl = "https://res.cloudinary.com/" + CLOUD_NAME + "/video/list/" + FOLDER_TAG + ".json?t=" + Date.now();
+
+        Promise.all([
+          fetch(url).then(function (r) { return r.ok ? r.json() : { resources: [] }; }).catch(function () { return { resources: [] }; }),
+          fetch(videoUrl).then(function (r) { return r.ok ? r.json() : { resources: [] }; }).catch(function () { return { resources: [] }; })
+        ]).then(function (results) {
+          var combined = [];
+          (results[0].resources || []).forEach(function (res) {
+            combined.push({
+              type: "image",
+              url: "https://res.cloudinary.com/" + CLOUD_NAME + "/image/upload/q_auto,f_auto,w_1920/" + res.public_id + "." + res.format,
+              created: res.created_at || ""
+            });
+          });
+          (results[1].resources || []).forEach(function (res) {
+            combined.push({
+              type: "video",
+              url: "https://res.cloudinary.com/" + CLOUD_NAME + "/video/upload/vc_h264,q_auto,w_1280/" + res.public_id + ".mp4",
+              created: res.created_at || ""
+            });
+          });
+
+          if (combined.length > 0) {
+            combined.sort(function (a, b) { return a.created.localeCompare(b.created); });
+            var hadNone = items.length === 0;
+            items = combined;
+            saveLocal();
+            if (hadNone) {
+              currentIndex = 0;
+              renderSlide();
+            } else {
+              updateCounter();
+            }
+          }
+        });
+      }
+
+      function updateCounter() {
+        if (items.length === 0) {
+          counter.textContent = "";
+        } else {
+          counter.textContent = (currentIndex + 1) + " / " + items.length;
+        }
+      }
+
+      function clearTimers() {
+        if (slideTimer) {
+          clearTimeout(slideTimer);
+          slideTimer = null;
+        }
+      }
+
+      function nextSlide() {
+        if (items.length === 0) return;
+        currentIndex = (currentIndex + 1) % items.length;
+        renderSlide();
+      }
+
+      function renderSlide() {
+        clearTimers();
+        if (items.length === 0) {
+          stage.innerHTML = "";
+          stage.appendChild(emptyState);
+          emptyState.style.display = "block";
+          updateCounter();
+          return;
+        }
+
+        var item = items[currentIndex];
+        stage.innerHTML = "";
+        updateCounter();
+
+        if (item.type === "video") {
+          var video = document.createElement("video");
+          video.src = item.url;
+          video.autoplay = true;
+          video.muted = true;
+          video.playsInline = true;
+          video.setAttribute("playsinline", "");
+          video.setAttribute("muted", "");
+          video.onended = function () {
+            nextSlide();
+          };
+          video.onerror = function () {
+            slideTimer = setTimeout(nextSlide, 3000);
+          };
+          stage.appendChild(video);
+          var playPromise = video.play();
+          if (playPromise && playPromise.catch) {
+            playPromise.catch(function () {
+              slideTimer = setTimeout(nextSlide, SLIDE_SECONDS * 1000);
+            });
+          }
+        } else {
+          var img = document.createElement("img");
+          img.src = item.url;
+          img.alt = "Recuerdo";
+          img.onload = function () {
+            slideTimer = setTimeout(nextSlide, SLIDE_SECONDS * 1000);
+          };
+          img.onerror = function () {
+            slideTimer = setTimeout(nextSlide, 3000);
+          };
+          stage.appendChild(img);
+        }
+      }
+
+      function uploadFiles(files) {
+        if (!files || files.length === 0) return;
+        var list = Array.prototype.slice.call(files);
+        var uploadedCount = 0;
+
+        function uploadNext(idx) {
+          if (idx >= list.length) {
+            statusText.textContent = "Subida completada (" + uploadedCount + ").";
+            fileInput.value = "";
+            saveLocal();
+            if (items.length > 0 && !slideTimer && !stage.querySelector("video")) {
+              renderSlide();
+            }
+            setTimeout(function () {
+              uploadModal.classList.remove("open");
+              statusText.textContent = "";
+            }, 1200);
+            return;
+          }
+
+          var file = list[idx];
+          var isVideo = file.type.indexOf("video/") === 0;
+          var isImage = file.type.indexOf("image/") === 0;
+
+          if (!isVideo && !isImage) {
+            statusText.textContent = "Solo se permiten fotos o videos.";
+            uploadNext(idx + 1);
+            return;
+          }
+
+          statusText.textContent = "Subiendo " + (idx + 1) + " de " + list.length + "...";
+          var resourceType = isVideo ? "video" : "image";
+          var endpoint = "https://api.cloudinary.com/v1_1/" + CLOUD_NAME + "/" + resourceType + "/upload";
+
+          var formData = new FormData();
+          formData.append("file", file);
+          formData.append("upload_preset", UPLOAD_PRESET);
+          formData.append("tags", FOLDER_TAG);
+
+          fetch(endpoint, {
+            method: "POST",
+            body: formData
+          })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+              if (data && data.secure_url) {
+                var finalUrl = isVideo
+                  ? "https://res.cloudinary.com/" + CLOUD_NAME + "/video/upload/vc_h264,q_auto,w_1280/" + data.public_id + ".mp4"
+                  : "https://res.cloudinary.com/" + CLOUD_NAME + "/image/upload/q_auto,f_auto,w_1920/" + data.public_id + "." + data.format;
+
+                items.push({
+                  type: isVideo ? "video" : "image",
+                  url: finalUrl,
+                  created: data.created_at || new Date().toISOString()
+                });
+                uploadedCount++;
+                if (items.length === 1) {
+                  currentIndex = 0;
+                  renderSlide();
+                } else {
+                  updateCounter();
+                }
+              } else {
+                statusText.textContent = "Error al subir un archivo.";
+              }
+              uploadNext(idx + 1);
+            })
+            .catch(function () {
+              statusText.textContent = "Error de red al subir.";
+              uploadNext(idx + 1);
+            });
+        }
+
+        uploadNext(0);
+      }
+
+      function showHud() {
+        hud.classList.remove("hidden");
+        if (hudTimer) clearTimeout(hudTimer);
+        hudTimer = setTimeout(function () {
+          hud.classList.add("hidden");
+        }, 4000);
+      }
+
+      document.getElementById("openUpload").onclick = function () {
+        uploadModal.classList.add("open");
+      };
+      document.getElementById("openUploadEmpty").onclick = function () {
+        uploadModal.classList.add("open");
+      };
+      document.getElementById("closeModal").onclick = function () {
+        uploadModal.classList.remove("open");
+        statusText.textContent = "";
+      };
+      document.getElementById("nextBtn").onclick = function () {
+        nextSlide();
+      };
+      fileInput.onchange = function (e) {
+        uploadFiles(e.target.files);
+      };
+
+      document.addEventListener("mousemove", showHud);
+      document.addEventListener("touchstart", showHud);
+      document.addEventListener("keydown", function (e) {
+        showHud();
+        if (e.key === "ArrowRight") nextSlide();
+      });
+
+      loadLocal();
+      renderSlide();
+      fetchCloudList();
+      setInterval(fetchCloudList, 15000);
+      showHud();
+    })();
+  </script>
+</body>
+</html>

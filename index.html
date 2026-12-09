@@ -192,7 +192,7 @@
       var FOLDER_TAG = "recuerdos_tv";
 
       var SUPABASE_URL = "https://wucyjefspgrayfgdpweg.supabase.co";
-      var SUPABASE_ANON_KEY = "sb_publishable_Cuz-SD9lEGIRATYRMsiqYg_Zbjol7kO";
+      var SUPABASE_ANON_KEY = "Sb_publishable_Cuz-SD9lEGIRATYRMsiqYg_Zbjol7kO";
 
       var SLIDE_SECONDS = 7;
 
@@ -215,6 +215,7 @@
           method: "POST",
           headers: {
             "apikey": SUPABASE_ANON_KEY,
+            "Authorization": "Bearer " + SUPABASE_ANON_KEY,
             "Content-Type": "application/json",
             "Prefer": "return=minimal"
           },
@@ -222,28 +223,18 @@
             url: mediaItem.url,
             tipo: mediaItem.type
           })
-        }).then(function (r) {
-          if (!r.ok) return r.text().then(function (t) {
-            alert("Error al guardar en Supabase " + r.status + ": " + t);
-          });
-        }).catch(function (e) { alert("Error de red al guardar: " + e.message); });
+        }).catch(function () {});
       }
 
       function fetchSharedList() {
         var endpoint = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/recuerdos?select=url,tipo,created_at&order=id.asc";
         fetch(endpoint, {
           headers: {
-            "apikey": SUPABASE_ANON_KEY
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": "Bearer " + SUPABASE_ANON_KEY
           }
         })
-          .then(function (r) {
-            if (r.ok) return r.json();
-            return r.text().then(function (t) {
-              console.error("Error al cargar de Supabase " + r.status + ": " + t);
-              statusText.textContent = "No se pudieron cargar los recuerdos (error " + r.status + ").";
-              return null;
-            });
-          })
+          .then(function (r) { return r.ok ? r.json() : []; })
           .then(function (rows) {
             if (!Array.isArray(rows)) return;
             var mapped = rows

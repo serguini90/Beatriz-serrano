@@ -150,12 +150,25 @@
       color: rgba(255, 255, 255, 0.45);
       z-index: 15;
     }
+    .loader { text-align: center; padding: 24px; color: #94a3b8; }
+    .spinner {
+      width: 48px; height: 48px; margin: 0 auto 16px;
+      border: 4px solid rgba(255, 255, 255, 0.15);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: girar 0.9s linear infinite;
+    }
+    @keyframes girar { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
   <div class="app" id="app">
     <div class="stage" id="stage">
-      <div class="empty-state" id="emptyState">
+      <div class="loader" id="loader">
+        <div class="spinner"></div>
+        <p id="loaderText">Cargando recuerdos...</p>
+      </div>
+      <div class="empty-state" id="emptyState" style="display: none">
         <h1>En Tu Memoria</h1>
         <p>Aún no hay fotos ni videos cargados. Toca el botón de abajo para subir recuerdos desde tu celular.</p>
         <button class="btn btn-primary" id="openUploadEmpty">+ Subir foto o video</button>
@@ -191,14 +204,14 @@
       var UPLOAD_PRESET = "aw1g7qyr";
       var FOLDER_TAG = "recuerdos_tv";
 
-      var SUPABASE_URL = "https://wucyjefspgrayfgdpweg.supabase.co";
-      var SUPABASE_ANON_KEY = "Sb_publishable_Cuz-SD9lEGIRATYRMsiqYg_Zbjol7kO";
-
       var SLIDE_SECONDS = 7;
 
       var items = [];
       var currentIndex = 0;
       var slideTimer = null;
+      var cargando = true;
+      var loader = document.getElementById("loader");
+      var loaderText = document.getElementById("loaderText");
       var hudTimer = null;
 
       var stage = document.getElementById("stage");
@@ -209,59 +222,49 @@
       var fileInput = document.getElementById("fileInput");
       var statusText = document.getElementById("statusText");
 
-      function saveRecuerdoEnSupabase(mediaItem) {
-        var endpoint = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/recuerdos";
-        return fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "apikey": SUPABASE_ANON_KEY,
-            "Authorization": "Bearer " + SUPABASE_ANON_KEY,
-            "Content-Type": "application/json",
-            "Prefer": "return=minimal"
-          },
-          body: JSON.stringify({
-            url: mediaItem.url,
-            tipo: mediaItem.type
+      function leerLista(tipo) {
+        var base = "https://res.cloudinary.com/" + CLOUD_NAME + "/" + tipo;
+        return fetch(base + "/list/" + FOLDER_TAG + ".json", { cache: "no-store" })
+          .then(function (r) {
+            if (r.status === 404) return { resources: [] };
+            if (!r.ok) throw new Error(r.status);
+            return r.json();
           })
-        }).catch(function () {});
+          .then(function (data) {
+            return data.resources.map(function (x) {
+              return {
+                type: tipo,
+                url: tipo === "video"
+                  ? base + "/upload/vc_h264,q_auto,w_1280/" + x.public_id + ".mp4"
+                  : base + "/upload/q_auto,f_auto,w_1920/" + x.public_id + "." + x.format,
+                created: x.created_at || ""
+              };
+            });
+          });
       }
 
       function fetchSharedList() {
-        var endpoint = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/recuerdos?select=url,tipo,created_at&order=id.asc";
-        fetch(endpoint, {
-          headers: {
-            "apikey": SUPABASE_ANON_KEY,
-            "Authorization": "Bearer " + SUPABASE_ANON_KEY
-          }
-        })
-          .then(function (r) { return r.ok ? r.json() : []; })
-          .then(function (rows) {
-            if (!Array.isArray(rows)) return;
-            var mapped = rows
-              .filter(function (row) { return row && row.url && (row.tipo === "image" || row.tipo === "video"); })
-              .map(function (row) {
-                return {
-                  type: row.tipo,
-                  url: row.url,
-                  created: row.created_at || ""
-                };
-              });
-
-            var changed = JSON.stringify(mapped.map(function (x) { return x.url; })) !==
-                          JSON.stringify(items.map(function (x) { return x.url; }));
-
-            if (changed) {
-              var hadNone = items.length === 0;
-              items = mapped;
-              if (currentIndex >= items.length) currentIndex = 0;
-              if (hadNone && items.length > 0) {
-                renderSlide();
-              } else {
-                updateCounter();
-              }
+        Promise.all([leerLista("image"), leerLista("video")])
+          .then(function (listas) {
+            var nuevos = listas[0].concat(listas[1]).sort(function (a, b) {
+              return a.created.localeCompare(b.created);
+            });
+            var conocidos = items.map(function (x) { return x.url; });
+            var agregados = nuevos.filter(function (x) { return conocidos.indexOf(x.url) === -1; });
+            var primeraVez = cargando;
+            cargando = false;
+            if (agregados.length === 0) {
+              if (primeraVez && items.length === 0) renderSlide();
+              return;
             }
+            var hadNone = items.length === 0;
+            items = items.concat(agregados);
+            if (hadNone) renderSlide(); else updateCounter();
           })
-          .catch(function () {});
+          .catch(function (e) {
+            statusText.textContent = "No se pudieron cargar los recuerdos (" + e.message + ").";
+            loaderText.textContent = "No se pudieron cargar (" + e.message + "). Reintentando...";
+          });
       }
 
       function updateCounter() {
@@ -289,7 +292,7 @@
         clearTimers();
         if (items.length === 0) {
           stage.innerHTML = "";
-          stage.appendChild(emptyState);
+          stage.appendChild(cargando ? loader : emptyState);
           emptyState.style.display = "block";
           updateCounter();
           return;
@@ -391,7 +394,6 @@
 
                 items.push(newItem);
                 uploadedCount++;
-                saveRecuerdoEnSupabase(newItem);
 
                 if (items.length === 1) {
                   currentIndex = 0;

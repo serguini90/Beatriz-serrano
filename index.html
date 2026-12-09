@@ -22,7 +22,6 @@
       align-items: center;
       justify-content: center;
     }
-    /* Escenario pantalla completa */
     .stage {
       width: 100%;
       height: 100%;
@@ -38,7 +37,6 @@
       object-fit: contain;
       display: block;
     }
-    /* Pantalla en espera cuando aún no hay fotos/videos */
     .empty-state {
       text-align: center;
       padding: 24px;
@@ -56,7 +54,6 @@
       margin-bottom: 24px;
       line-height: 1.5;
     }
-    /* Barra flotante discreta */
     .hud {
       position: fixed;
       bottom: 18px;
@@ -88,7 +85,6 @@
       background: #2563eb;
       border-color: #3b82f6;
     }
-    /* Modal de subida (solo fotos y videos) */
     .modal {
       position: fixed;
       inset: 0;
@@ -174,7 +170,6 @@
     </div>
   </div>
 
-  <!-- Modal exclusivo para subir fotos y videos -->
   <div class="modal" id="uploadModal">
     <div class="card">
       <h2>Compartir recuerdo</h2>
@@ -195,6 +190,10 @@
       var CLOUD_NAME = "dkdfpz0lp";
       var UPLOAD_PRESET = "aw1g7qyr";
       var FOLDER_TAG = "recuerdos_tv";
+
+      var SUPABASE_URL = "https://wucyjefspgrayfgdpweg.supabase.co";
+      var SUPABASE_ANON_KEY = "Sb_publishable_Cuz-SD9lEGIRATYRMsiqYg_Zbjol7kO";
+
       var SLIDE_SECONDS = 7;
 
       var items = [];
@@ -210,59 +209,59 @@
       var fileInput = document.getElementById("fileInput");
       var statusText = document.getElementById("statusText");
 
-      function saveLocal() {
-        try {
-          localStorage.setItem("tv_memorial_items", JSON.stringify(items));
-        } catch (e) {}
+      function saveRecuerdoEnSupabase(mediaItem) {
+        var endpoint = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/recuerdos";
+        return fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal"
+          },
+          body: JSON.stringify({
+            url: mediaItem.url,
+            tipo: mediaItem.type
+          })
+        }).catch(function () {});
       }
 
-      function loadLocal() {
-        try {
-          var raw = localStorage.getItem("tv_memorial_items");
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) items = parsed;
+      function fetchSharedList() {
+        var endpoint = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/recuerdos?select=url,tipo,created_at&order=id.asc";
+        fetch(endpoint, {
+          headers: {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": "Bearer " + SUPABASE_ANON_KEY
           }
-        } catch (e) {}
-      }
+        })
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (rows) {
+            if (!Array.isArray(rows)) return;
+            var mapped = rows
+              .filter(function (row) { return row && row.url && (row.tipo === "image" || row.tipo === "video"); })
+              .map(function (row) {
+                return {
+                  type: row.tipo,
+                  url: row.url,
+                  created: row.created_at || ""
+                };
+              });
 
-      function fetchCloudList() {
-        var url = "https://res.cloudinary.com/" + CLOUD_NAME + "/image/list/" + FOLDER_TAG + ".json?t=" + Date.now();
-        var videoUrl = "https://res.cloudinary.com/" + CLOUD_NAME + "/video/list/" + FOLDER_TAG + ".json?t=" + Date.now();
+            var changed = JSON.stringify(mapped.map(function (x) { return x.url; })) !==
+                          JSON.stringify(items.map(function (x) { return x.url; }));
 
-        Promise.all([
-          fetch(url).then(function (r) { return r.ok ? r.json() : { resources: [] }; }).catch(function () { return { resources: [] }; }),
-          fetch(videoUrl).then(function (r) { return r.ok ? r.json() : { resources: [] }; }).catch(function () { return { resources: [] }; })
-        ]).then(function (results) {
-          var combined = [];
-          (results[0].resources || []).forEach(function (res) {
-            combined.push({
-              type: "image",
-              url: "https://res.cloudinary.com/" + CLOUD_NAME + "/image/upload/q_auto,f_auto,w_1920/" + res.public_id + "." + res.format,
-              created: res.created_at || ""
-            });
-          });
-          (results[1].resources || []).forEach(function (res) {
-            combined.push({
-              type: "video",
-              url: "https://res.cloudinary.com/" + CLOUD_NAME + "/video/upload/vc_h264,q_auto,w_1280/" + res.public_id + ".mp4",
-              created: res.created_at || ""
-            });
-          });
-
-          if (combined.length > 0) {
-            combined.sort(function (a, b) { return a.created.localeCompare(b.created); });
-            var hadNone = items.length === 0;
-            items = combined;
-            saveLocal();
-            if (hadNone) {
-              currentIndex = 0;
-              renderSlide();
-            } else {
-              updateCounter();
+            if (changed) {
+              var hadNone = items.length === 0;
+              items = mapped;
+              if (currentIndex >= items.length) currentIndex = 0;
+              if (hadNone && items.length > 0) {
+                renderSlide();
+              } else {
+                updateCounter();
+              }
             }
-          }
-        });
+          })
+          .catch(function () {});
       }
 
       function updateCounter() {
@@ -344,7 +343,6 @@
           if (idx >= list.length) {
             statusText.textContent = "Subida completada (" + uploadedCount + ").";
             fileInput.value = "";
-            saveLocal();
             if (items.length > 0 && !slideTimer && !stage.querySelector("video")) {
               renderSlide();
             }
@@ -385,12 +383,16 @@
                   ? "https://res.cloudinary.com/" + CLOUD_NAME + "/video/upload/vc_h264,q_auto,w_1280/" + data.public_id + ".mp4"
                   : "https://res.cloudinary.com/" + CLOUD_NAME + "/image/upload/q_auto,f_auto,w_1920/" + data.public_id + "." + data.format;
 
-                items.push({
+                var newItem = {
                   type: isVideo ? "video" : "image",
                   url: finalUrl,
                   created: data.created_at || new Date().toISOString()
-                });
+                };
+
+                items.push(newItem);
                 uploadedCount++;
+                saveRecuerdoEnSupabase(newItem);
+
                 if (items.length === 1) {
                   currentIndex = 0;
                   renderSlide();
@@ -443,10 +445,9 @@
         if (e.key === "ArrowRight") nextSlide();
       });
 
-      loadLocal();
       renderSlide();
-      fetchCloudList();
-      setInterval(fetchCloudList, 15000);
+      fetchSharedList();
+      setInterval(fetchSharedList, 10000);
       showHud();
     })();
   </script>
